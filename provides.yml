@@ -1,0 +1,5 @@
+icon: fa-area-chart
+client_tabs:
+    sysmetrics-tab:
+        view: sysmetrics_tab
+        i18n: sysmetrics.title

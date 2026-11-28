@@ -1,0 +1,455 @@
+#!/usr/local/munkireport/munkireport-python3
+"""Upload new sysmetrics samples. The LaunchDaemon is installed separately.
+
+Version: 10
+"""
+
+import hashlib
+import json
+import math
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, '/usr/local/munkireport')
+from munkilib import reportcommon
+
+VERSION = '10'
+# Interval form: d{elapsed}:c:...#m:...  Legacy snapshot: c:...#m:...
+TOP_PROCS_RE = re.compile(
+    r'^(?:d(?P<elapsed>[0-9]+):)?c:(?P<cpu>[^#]*)#m:(?P<mem>.*)$'
+)
+TOP_PROCS_CPU_ITEM = re.compile(
+    r'^([^|]+)\|([0-9]+(?:\.[0-9]+)?)\|([0-9]+)$'
+)
+# Legacy mem rows were name|rss only; current is name|cpu|rss like the CPU list.
+TOP_PROCS_MEM_ITEM = re.compile(
+    r'^([^|]+)\|([0-9]+(?:\.[0-9]+)?)\|([0-9]+)$'
+)
+TOP_PROCS_MEM_ITEM_LEGACY = re.compile(
+    r'^([^|]+)\|([0-9]+)$'
+)
+TOP_PROCS_NAME_BAD = re.compile(r'[\x00-\x1f\x7f<>|"\'#;,\\\\]')
+TOP_PROCS_CPU_COUNT = 10
+TOP_PROCS_MEM_COUNT = 3
+TOP_PROCS_CPU_MAX = 9999.9
+TOP_PROCS_RSS_MAX_MB = 1048576
+TOP_PROCS_ELAPSED_MIN = 60
+TOP_PROCS_ELAPSED_MAX = 600
+OVERLAP_SECONDS = 2 * 3600
+DB_PATH = os.environ.get('SYSMETRICS_DB', '/Library/MunkiReport/sysmetrics/sysmetrics.sqlite')
+STATE_PATH = os.environ.get('SYSMETRICS_STATE', '/Library/MunkiReport/sysmetrics/upload_state.json')
+RETENTION_SECONDS = 15 * 86400
+PRESSURE_PERCENT_VERSION = 5
+THERMAL_LEVELS = ('Nominal', 'Moderate', 'Heavy', 'Trapping', 'Sleeping')
+
+COLUMNS = (
+    'ts',
+    'cpu_user',
+    'cpu_sys',
+    'cpu_idle',
+    'load_avg',
+    'load_avg_5',
+    'load_avg_15',
+    'mem_used_pct',
+    'mem_used_mb',
+    'compressed_mb',
+    'swap_mb',
+    'disk_r_bps',
+    'disk_w_bps',
+    'net_in_bps',
+    'net_out_bps',
+    'gpu_busy',
+    'package_watts',
+    'thermal_pressure',
+    'cpu_watts',
+    'gpu_watts',
+    'ane_watts',
+    'mem_pressure',
+    'top_procs',
+)
+
+FLOAT_PLACES = {
+    'cpu_user': 1,
+    'cpu_sys': 1,
+    'cpu_idle': 1,
+    'load_avg': 2,
+    'load_avg_5': 2,
+    'load_avg_15': 2,
+    'mem_used_pct': 1,
+    'gpu_busy': 1,
+    'package_watts': 2,
+    'cpu_watts': 2,
+    'gpu_watts': 2,
+    'ane_watts': 2,
+}
+
+INT_COLUMNS = {
+    'mem_used_mb',
+    'compressed_mb',
+    'swap_mb',
+    'disk_r_bps',
+    'disk_w_bps',
+    'net_in_bps',
+    'net_out_bps',
+    'mem_pressure',
+}
+
+
+def cache_path():
+    override = os.environ.get('SYSMETRICS_CACHE')
+    if override:
+        return override
+    cachedir = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'cache')
+    return os.path.join(cachedir, 'sysmetrics.txt')
+
+
+def load_state(now):
+    try:
+        with open(STATE_PATH, 'r') as handle:
+            data = json.load(handle)
+        acked = int(data.get('acked') or 0)
+        pending = int(data.get('pending') or 0)
+        pending_hash = str(data.get('pending_hash') or '')
+    except (OSError, ValueError, TypeError):
+        return 0, 0, ''
+    if acked < 0 or acked > now:
+        acked = 0
+    if pending < acked or pending > now:
+        pending = acked
+        pending_hash = ''
+    if not re.fullmatch(r'[0-9a-f]{32}', pending_hash):
+        pending_hash = ''
+    return acked, pending, pending_hash
+
+
+def save_state(acked, pending, pending_hash):
+    directory = os.path.dirname(STATE_PATH)
+    if not directory:
+        return
+    os.makedirs(directory, exist_ok=True)
+    temporary = STATE_PATH + '.tmp'
+    with open(temporary, 'w') as handle:
+        json.dump(
+            {'acked': acked, 'pending': pending, 'pending_hash': pending_hash},
+            handle,
+            separators=(',', ':'),
+        )
+    os.replace(temporary, STATE_PATH)
+
+
+def sanitize_top_proc_name(raw):
+    name = TOP_PROCS_NAME_BAD.sub(' ', str(raw))
+    name = re.sub(r'\s+', ' ', name).strip()
+    return name[:64]
+
+
+def sanitize_top_procs(value):
+    """Keep compact c:...#m:... or d{elapsed}:c:...#m:.... Reject commas."""
+    if value is None:
+        return ''
+    text = str(value).strip()
+    if not text or ',' in text or '\n' in text or '\r' in text:
+        return ''
+    if len(text) > 2000:
+        return ''
+    match = TOP_PROCS_RE.match(text)
+    if not match:
+        return ''
+    elapsed_raw = match.group('elapsed')
+    elapsed = None
+    if elapsed_raw is not None:
+        try:
+            elapsed = int(elapsed_raw)
+        except ValueError:
+            return ''
+        if elapsed < TOP_PROCS_ELAPSED_MIN or elapsed > TOP_PROCS_ELAPSED_MAX:
+            return ''
+    cpu_parts = []
+    for item in match.group('cpu').split(';'):
+        item = item.strip()
+        if not item:
+            continue
+        piece = TOP_PROCS_CPU_ITEM.match(item)
+        if not piece:
+            return ''
+        name = sanitize_top_proc_name(piece.group(1))
+        if not name:
+            return ''
+        try:
+            cpu = float(piece.group(2))
+            rss = int(piece.group(3))
+        except ValueError:
+            return ''
+        if cpu < 0 or cpu > TOP_PROCS_CPU_MAX or rss < 0 or rss > TOP_PROCS_RSS_MAX_MB:
+            return ''
+        cpu_parts.append('%s|%.1f|%d' % (name, cpu, rss))
+        if len(cpu_parts) >= TOP_PROCS_CPU_COUNT:
+            break
+    mem_parts = []
+    for item in match.group('mem').split(';'):
+        item = item.strip()
+        if not item:
+            continue
+        piece = TOP_PROCS_MEM_ITEM.match(item)
+        if piece:
+            name = sanitize_top_proc_name(piece.group(1))
+            if not name:
+                return ''
+            try:
+                cpu = float(piece.group(2))
+                rss = int(piece.group(3))
+            except ValueError:
+                return ''
+            if cpu < 0 or cpu > TOP_PROCS_CPU_MAX or rss < 0 or rss > TOP_PROCS_RSS_MAX_MB:
+                return ''
+            mem_parts.append('%s|%.1f|%d' % (name, cpu, rss))
+        else:
+            legacy = TOP_PROCS_MEM_ITEM_LEGACY.match(item)
+            if not legacy:
+                return ''
+            name = sanitize_top_proc_name(legacy.group(1))
+            if not name:
+                return ''
+            try:
+                rss = int(legacy.group(2))
+            except ValueError:
+                return ''
+            if rss < 0 or rss > TOP_PROCS_RSS_MAX_MB:
+                return ''
+            # No CPU on legacy rows — store 0 so the wire shape stays symmetric.
+            mem_parts.append('%s|0.0|%d' % (name, rss))
+        if len(mem_parts) >= TOP_PROCS_MEM_COUNT:
+            break
+    # Interval samples may have empty CPU (below floor) with RSS only, or
+    # both empty after a quiet measured window — still keep the d-prefix.
+    if not cpu_parts and not mem_parts and elapsed is None:
+        return ''
+    body = 'c:%s#m:%s' % (';'.join(cpu_parts), ';'.join(mem_parts))
+    if elapsed is not None:
+        return 'd%d:%s' % (elapsed, body)
+    return body
+
+
+def format_value(column, value):
+    if value is None:
+        return ''
+    if column == 'ts':
+        return str(int(value))
+    if column == 'top_procs':
+        return sanitize_top_procs(value)
+    if column == 'thermal_pressure':
+        text = str(value).replace(',', '').replace('\n', '').replace('\r', '')
+        if text not in THERMAL_LEVELS:
+            return ''
+        return text
+    if column in INT_COLUMNS:
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError('non-finite')
+        return str(int(round(number)))
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError('non-finite')
+    places = FLOAT_PLACES.get(column, 1)
+    return '%.*f' % (places, number)
+
+
+def format_row(row):
+    try:
+        version = int(row['script_version'] or 0)
+    except (TypeError, ValueError, IndexError):
+        version = 0
+    try:
+        parts = []
+        for column in COLUMNS:
+            if column == 'mem_pressure' and version < PRESSURE_PERCENT_VERSION:
+                parts.append('')
+                continue
+            parts.append(format_value(column, row[column]))
+        return ','.join(parts)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def read_rows(conn, since, newest_floor):
+    have = {info[1] for info in conn.execute('PRAGMA table_info(samples)')}
+    selected = [col for col in COLUMNS if col in have]
+    selected.append('script_version')
+    sql = '''
+        SELECT %s
+        FROM samples
+        WHERE ts > ? AND ts >= ?
+        ORDER BY ts
+    ''' % ', '.join(selected)
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(sql, (since, newest_floor)).fetchall()
+    if 'top_procs' in have:
+        return rows
+    # Old collector DBs lack top_procs; expose an empty value for format_row.
+    out = []
+    for row in rows:
+        item = dict(row)
+        item['top_procs'] = None
+        out.append(item)
+    return out
+
+
+def php_hash_request(digest):
+    return 'a:1:{s:10:"sysmetrics";a:1:{s:4:"hash";s:%d:"%s";}}' % (len(digest), digest)
+
+
+def client_identity():
+    """Same preferences and serial the runner uses for hash_check."""
+    base = reportcommon.pref('BaseUrl') or ''
+    if not base:
+        repo = reportcommon.pref('SoftwareRepoURL') or ''
+        if repo:
+            base = str(repo).rstrip('/') + '/report/'
+    passphrase = reportcommon.pref('Passphrase') or ''
+    serial = ''
+    try:
+        info = reportcommon.get_hardware_info() or {}
+        serial = str(info.get('serial_number') or '')
+    except Exception:
+        serial = ''
+    return str(base or ''), str(passphrase or ''), serial
+
+
+def payload_is_stored(text):
+    """True when this payload is already on the server. None if the reply is unusable."""
+    match = re.search(r's:5:"error";s:(\d+):"', text)
+    if match is None:
+        return None
+    length = int(match.group(1))
+    start = match.end()
+    if text[start:start + length] != '':
+        return None
+    return 's:10:"sysmetrics";' not in text
+
+
+def server_has_hash(digest):
+    """True when the server stored this payload. None when the check failed.
+
+    hash_only asks the server not to treat this lookup as a check-in.
+    """
+    base, passphrase, serial = client_identity()
+    if not base or not serial or not digest:
+        return None
+    if not base.endswith('/'):
+        base += '/'
+    url = base + 'index.php?/report/hash_check'
+    values = {
+        'serial': serial,
+        'passphrase': passphrase,
+        'items': php_hash_request(digest),
+        'hash_only': '1',
+    }
+    try:
+        body = reportcommon.curl(url, values)
+    except reportcommon.CurlError:
+        return None
+    except Exception:
+        return None
+    if isinstance(body, bytes):
+        body = body.decode('utf-8', 'replace')
+    if not isinstance(body, str):
+        return None
+    return payload_is_stored(body)
+
+
+def tighten_cache_dir(directory):
+    """A world-writable cache directory lets another user plant a symlink."""
+    try:
+        mode = os.stat(directory).st_mode & 0o777
+    except OSError:
+        return
+    if mode & 0o002:
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+
+
+def write_cache(path, blob):
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    tighten_cache_dir(directory)
+    fd, temporary = tempfile.mkstemp(dir=directory, prefix='.sysmetrics.')
+    try:
+        os.write(fd, blob.encode('utf-8'))
+        os.fchmod(fd, 0o644)
+        os.close(fd)
+        fd = None
+        os.replace(temporary, path)
+        temporary = ''
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if temporary and os.path.exists(temporary):
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def export_samples():
+    path = cache_path()
+    now = int(time.time())
+    acked, pending, pending_hash = load_state(now)
+    # The runner uploads after this script. Advance only when the server
+    # still has the file from the previous run. A failed check-in, an
+    # offline Mac, or --scriptsonly leaves the watermark where it was.
+    if pending_hash and server_has_hash(pending_hash) is True and pending > acked:
+        acked = pending
+
+    lines = []
+    last_ts = acked
+    if not os.path.isfile(DB_PATH):
+        write_cache(path, '')
+        return 0
+
+    floor = now - RETENTION_SECONDS
+    since = acked - OVERLAP_SECONDS
+    if since < 0:
+        since = 0
+    conn = sqlite3.connect('file:%s?mode=ro' % DB_PATH, uri=True, timeout=5)
+    try:
+        for row in read_rows(conn, since, floor):
+            if len(lines) >= 5000:
+                break
+            row_ts = int(row['ts'])
+            if row_ts > now:
+                continue
+            formatted = format_row(row)
+            if formatted is None:
+                continue
+            lines.append(formatted)
+            last_ts = row_ts
+    finally:
+        conn.close()
+
+    if lines:
+        blob = '\n'.join(lines) + '\n'
+        pending = last_ts
+    else:
+        blob = ''
+    write_cache(path, blob)
+    save_state(acked, pending, hashlib.md5(blob.encode('utf-8')).hexdigest())
+    return len(lines)
+
+
+def main():
+    try:
+        export_samples()
+    except Exception as exc:
+        write_cache(cache_path(), '')
+        print('sysmetrics upload skipped: %s' % exc)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
