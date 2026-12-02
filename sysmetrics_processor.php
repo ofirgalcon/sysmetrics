@@ -617,16 +617,40 @@ class Sysmetrics_processor extends Processor
         });
         $memList = array_slice($memList, 0, 3);
 
-        $cpuParts = [];
-        foreach ($cpuList as $item) {
-            $cpuParts[] = $item[0] . '|' . number_format($item[1], 1, '.', '') . '|' . $item[2];
+        // Keep under the controller parseTopProcs 2000-byte guard so long
+        // multibyte names cannot make coarsened rows silently vanish on read.
+        while (true) {
+            $cpuParts = [];
+            foreach ($cpuList as $item) {
+                $cpuParts[] = $item[0] . '|' . number_format($item[1], 1, '.', '') . '|' . $item[2];
+            }
+            $memParts = [];
+            foreach ($memList as $item) {
+                $memParts[] = $item[0] . '|' . number_format($item[1], 1, '.', '') . '|' . $item[2];
+            }
+            $encoded = 'd' . $elapsedSum . ':c:' . implode(';', $cpuParts) . '#m:' . implode(';', $memParts);
+            if (strlen($encoded) <= 2000) {
+                return $encoded;
+            }
+            if (count($cpuList) > 1) {
+                array_pop($cpuList);
+                continue;
+            }
+            if (count($memList) > 0) {
+                array_pop($memList);
+                continue;
+            }
+            // Still too long with one CPU name: truncate the name bytes.
+            $name = (string) $cpuList[0][0];
+            if (strlen($name) <= 1) {
+                return 'd' . $elapsedSum . ':c:#m:';
+            }
+            if (function_exists('mb_substr')) {
+                $cpuList[0][0] = mb_substr($name, 0, max(1, mb_strlen($name, 'UTF-8') - 1), 'UTF-8');
+            } else {
+                $cpuList[0][0] = substr($name, 0, max(1, strlen($name) - 1));
+            }
         }
-        $memParts = [];
-        foreach ($memList as $item) {
-            $memParts[] = $item[0] . '|' . number_format($item[1], 1, '.', '') . '|' . $item[2];
-        }
-
-        return 'd' . $elapsedSum . ':c:' . implode(';', $cpuParts) . '#m:' . implode(';', $memParts);
     }
 
     /**

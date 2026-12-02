@@ -5,6 +5,9 @@ class Sysmetrics_controller extends Module_controller
     const BUCKET_SECONDS = 300;
     const RETENTION_SECONDS = 1296000;
 
+    /** @var array<string,bool> */
+    private static $columnCache = [];
+
     public function __construct()
     {
         $this->module_path = dirname(__FILE__);
@@ -13,10 +16,11 @@ class Sysmetrics_controller extends Module_controller
     public function get_graph($serial_number = '', $range = '')
     {
         $serial_number = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $serial_number);
-        if ($serial_number === '' || ! authorized_for_serial($serial_number)) {
-            jsonView(['error' => 'Not authorized']);
+        if ($serial_number === '') {
+            jsonView(['error' => 'Not authorized'], 403);
             return;
         }
+        require_authorized_serial($serial_number);
 
         list($rangeSeconds, $buckets, $step) = $this->rangeBuckets($range);
         $end = intdiv(time(), $step) * $step;
@@ -51,25 +55,19 @@ class Sysmetrics_controller extends Module_controller
         if ($hasTopProcs) {
             $columns[] = 'sysmetrics.top_procs';
         }
+        $rowLimit = max(1000, $buckets * 12);
         $rows = Sysmetrics_model::select($columns)
             ->where('sysmetrics.serial_number', $serial_number)
             ->where('sysmetrics.ts', '>=', $start)
+            ->where('sysmetrics.ts', '<', $end + $step)
             ->orderBy('sysmetrics.ts', 'asc')
             ->filter('groupOnly')
+            ->limit($rowLimit)
+            ->toBase()
             ->get();
 
         if ($rows->isEmpty()) {
-            $hasHistory = false;
-            if ($rangeSeconds < self::RETENTION_SECONDS) {
-                $retentionStart = time() - self::RETENTION_SECONDS;
-                $hasHistory = Sysmetrics_model::where('sysmetrics.serial_number', $serial_number)
-                    ->where('sysmetrics.ts', '>=', $retentionStart)
-                    ->filter('groupOnly')
-                    ->limit(1)
-                    ->get()
-                    ->isNotEmpty();
-            }
-            $this->emptyGraph($start, false, $hasHistory, $step);
+            $this->emptyGraph($start, false, $this->hasRetentionHistory($serial_number, $rangeSeconds), $step);
             return;
         }
 
@@ -118,12 +116,12 @@ class Sysmetrics_controller extends Module_controller
         $sums = [];
         $thermalRank = [];
         foreach ($rows as $row) {
-            $count++;
             $bucket = intdiv((int) $row->ts, $step) * $step;
             $index = intdiv($bucket - $start, $step);
             if ($index < 0 || $index >= $buckets) {
                 continue;
             }
+            $count++;
             foreach ($seriesNames as $name) {
                 if ($row->$name === null || $row->$name === '') {
                     continue;
@@ -172,9 +170,14 @@ class Sysmetrics_controller extends Module_controller
             if ($hasCount && (int) ($row->sample_count ?: 1) > 1) {
                 $coarse[$index] = true;
             }
-            $bucketTs[$index] = (int) $row->ts;
-            $latestTs = (int) $row->ts;
-            $thermal = $row->thermal_pressure;
+            $rowTs = (int) $row->ts;
+            if ($bucketTs[$index] === 0 || $rowTs < $bucketTs[$index]) {
+                $bucketTs[$index] = $rowTs;
+            }
+            $latestTs = $rowTs;
+            if ($level !== null && $level !== '' && isset($thermalLevels[$level])) {
+                $thermal = $level;
+            }
         }
         foreach ($topProcsAcc as $index => $acc) {
             $merged = $this->finalizeTopProcsAcc($acc);
@@ -207,30 +210,52 @@ class Sysmetrics_controller extends Module_controller
                 $first = $index;
             }
             $last = $index;
-            $gapSeconds = $previous === null ? 0 : ($bucketTs[$index] - $bucketTs[$previous]);
-            // A 15-minute average is one row. The 5-minute slots it replaced
-            // are not missing samples, so hold the average instead of drawing
-            // them as zero.
-            $averaged = $previous !== null && $coarse[$previous] && $gapSeconds <= 900;
-            if ($previous !== null && ($gapSeconds <= 600 || $averaged)) {
+            // Index deltas avoid 1s timestamp jitter dropping valid coarse holds.
+            $delta = $previous === null ? 0 : ($index - $previous);
+            $averaged = $previous !== null && $coarse[$previous] && $delta <= 3;
+            $shortHold = $previous !== null && $delta <= 2;
+            if ($shortHold || $averaged) {
                 for ($gap = $previous + 1; $gap < $index; $gap++) {
                     foreach ($seriesNames as $name) {
                         $series[$name][$gap] = $series[$name][$previous];
                     }
                     $thermalSeries[$gap] = $thermalSeries[$previous];
-                    // Only copy process lists across gaps that a coarse average
-                    // already represents. Do not invent process detail for
-                    // sleep/off slots held as numeric zeros.
-                    if ($averaged && $topProcs[$previous] !== null) {
-                        $topProcs[$gap] = $topProcs[$previous];
+                    // Coarse 15-minute averages already span these slots for
+                    // summary weight. Do not copy top_procs — the UI sums
+                    // elapsed across every non-null entry.
+                    if ($averaged) {
+                        $filled[$gap] = true;
                     }
                 }
             }
             $previous = $index;
         }
 
+        // A coarse row at 10:00 covers 10:00–10:15. Hold into the remaining
+        // 5-minute slots even when the next sample is a long sleep gap.
+        if ($step === self::BUCKET_SECONDS) {
+            for ($index = 0; $index < $buckets; $index++) {
+                if (! $coarse[$index] || ! $filled[$index]) {
+                    continue;
+                }
+                for ($gap = $index + 1; $gap <= $index + 2 && $gap < $buckets; $gap++) {
+                    if ($filled[$gap]) {
+                        break;
+                    }
+                    foreach ($seriesNames as $name) {
+                        $series[$name][$gap] = $series[$name][$index];
+                    }
+                    $thermalSeries[$gap] = $thermalSeries[$index];
+                    $filled[$gap] = true;
+                    if ($last === null || $gap > $last) {
+                        $last = $gap;
+                    }
+                }
+            }
+        }
+
         if ($first === null) {
-            $this->emptyGraph($start, false, false, $step);
+            $this->emptyGraph($start, false, $this->hasRetentionHistory($serial_number, $rangeSeconds), $step);
             return;
         }
 
@@ -251,6 +276,26 @@ class Sysmetrics_controller extends Module_controller
             'top_procs' => array_slice($topProcs, $first, $length),
             'series' => $series,
         ]);
+    }
+
+    /**
+     * @param string $serial_number
+     * @param int $rangeSeconds
+     * @return bool
+     */
+    private function hasRetentionHistory($serial_number, $rangeSeconds)
+    {
+        if ($rangeSeconds >= self::RETENTION_SECONDS) {
+            return false;
+        }
+        $retentionStart = time() - self::RETENTION_SECONDS;
+
+        return Sysmetrics_model::where('sysmetrics.serial_number', $serial_number)
+            ->where('sysmetrics.ts', '>=', $retentionStart)
+            ->filter('groupOnly')
+            ->select('sysmetrics.ts')
+            ->limit(1)
+            ->exists();
     }
 
     /**
@@ -275,10 +320,14 @@ class Sysmetrics_controller extends Module_controller
      */
     private function schemaHasColumn($column)
     {
+        if (array_key_exists($column, self::$columnCache)) {
+            return self::$columnCache[$column];
+        }
         /** @var \Illuminate\Database\Connection $conn */
         $conn = Sysmetrics_model::resolveConnection();
+        self::$columnCache[$column] = $conn->getSchemaBuilder()->hasColumn('sysmetrics', $column);
 
-        return $conn->getSchemaBuilder()->hasColumn('sysmetrics', $column);
+        return self::$columnCache[$column];
     }
 
     /**
