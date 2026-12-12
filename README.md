@@ -25,11 +25,3 @@ Each check-in uploads samples newer than the last upload the server accepted, pl
 ## Install
 
 Install and enable the module, then run a managed client install so the preflight script is downloaded. Deploy the collector package separately. The client tab is System Metrics.
-
-## Collector (required on clients)
-
-This module does **not** install the LaunchDaemon. Deploy the collector package separately:
-
-- Source / build script: https://github.com/ofirgalcon/sysmetrics-collector
-- Identifier: `com.github.munkireport.sysmetrics`
-

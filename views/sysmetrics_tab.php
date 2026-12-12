@@ -12,7 +12,7 @@
 }
 #sysmetrics-latest {
     float: right; /* themes without flex panel-title */
-    margin-left: auto; /* flex themes: push latest to the right */
+    margin-left: auto; /* Peanut Dark flex panel-title */
     flex-shrink: 0;
     font-size: 11px;
     font-weight: normal;
