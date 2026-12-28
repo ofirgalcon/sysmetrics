@@ -26,7 +26,7 @@ Each check-in uploads samples newer than the last upload the server accepted, pl
 
 To report metrics from an Apple Silicon Mac, deploy both the uploader and the collector:
 
-1. Install and enable this MunkiReport module, then run a managed client install to deploy its preflight script. The script uploads samples at check-in; it does not collect them.
+1. Install the module on the server as `ofirgalcon/sysmetrics` into `local/modules/sysmetrics` (or via Composer, copy/link it into `local/modules/sysmetrics` or add its vendor path to `MODULE_SEARCH_PATHS` — stock MunkiReport 5 does not scan `vendor/ofirgalcon` by default). Add `sysmetrics` to `MODULES` in `.env` and run `php please migrate`. Then run a managed client install to deploy its preflight script. The script uploads samples at check-in; it does not collect them. Server deploy alone does not update existing Macs — redistribute the client package.
 2. Install the separate [sysmetrics collector](https://github.com/ofirgalcon/sysmetrics-collector#install) on those Macs. Its LaunchDaemon runs `sysmetrics_collect.py` to populate the local SQLite database. The collector is not bundled with this module. Follow the collector's instructions to install it manually or build a `.pkg` for fleet deployment.
 
-Once a Mac has collected samples and checked in, its history appears in the **System Metrics** client tab.
+Once a Mac has collected samples and checked in, its history appears in the **System Metrics** client tab. If the graph is empty, verify the collector database exists and has recent rows (`/Library/MunkiReport/sysmetrics/sysmetrics.sqlite`) and that the preflight generated `sysmetrics.txt` in the client cache — with no database present the uploader sends an empty report rather than collecting data.
