@@ -24,4 +24,9 @@ Each check-in uploads samples newer than the last upload the server accepted, pl
 
 ## Install
 
-Install and enable the module, then run a managed client install so the preflight script is downloaded. Deploy the collector package separately. The client tab is System Metrics.
+To report metrics from an Apple Silicon Mac, deploy both the uploader and the collector:
+
+1. Install and enable this MunkiReport module, then run a managed client install to deploy its preflight script. The script uploads samples at check-in; it does not collect them.
+2. Install the separate [sysmetrics collector](https://github.com/ofirgalcon/sysmetrics-collector#install) on those Macs. Its LaunchDaemon runs `sysmetrics_collect.py` to populate the local SQLite database. The collector is not bundled with this module. Follow the collector's instructions to install it manually or build a `.pkg` for fleet deployment.
+
+Once a Mac has collected samples and checked in, its history appears in the **System Metrics** client tab.
