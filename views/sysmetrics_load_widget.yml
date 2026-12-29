@@ -1,0 +1,26 @@
+type: button
+widget_id: sysmetrics-load-widget
+api_url: /module/sysmetrics/get_load_stats
+i18n_title: sysmetrics.load_per_core
+listing_link: /show/listing/sysmetrics/sysmetrics
+icon: fa-tachometer
+i18n_tooltip: sysmetrics.tooltips.widget_load
+i18n_empty_result: no_data
+buttons:
+  - label: High
+    class: btn-danger
+    i18n_label: sysmetrics.widget.high
+    search_component: sysmetrics_load_high
+  - label: Medium
+    class: btn-warning
+    i18n_label: sysmetrics.widget.medium
+    search_component: sysmetrics_load_medium
+  - label: Low
+    class: btn-success
+    i18n_label: sysmetrics.widget.low
+    search_component: sysmetrics_load_low
+  - label: Unknown
+    class: btn-default
+    i18n_label: sysmetrics.widget.unknown
+    search_component: sysmetrics_load_unknown
+    hide_when_zero: true

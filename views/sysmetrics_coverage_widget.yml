@@ -1,0 +1,21 @@
+type: button
+widget_id: sysmetrics-coverage-widget
+api_url: /module/sysmetrics/get_coverage_stats
+i18n_title: sysmetrics.coverage
+listing_link: /show/listing/sysmetrics/sysmetrics
+icon: fa-signal
+i18n_tooltip: sysmetrics.tooltips.widget_coverage
+i18n_empty_result: no_data
+buttons:
+  - label: None
+    class: btn-danger
+    i18n_label: sysmetrics.widget.none
+    search_component: sysmetrics_coverage_none
+  - label: Stale
+    class: btn-warning
+    i18n_label: sysmetrics.widget.stale
+    search_component: sysmetrics_coverage_stale
+  - label: Reporting
+    class: btn-success
+    i18n_label: sysmetrics.widget.reporting
+    search_component: sysmetrics_coverage_reporting

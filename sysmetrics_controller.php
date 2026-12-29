@@ -1,5 +1,10 @@
 <?php
 
+// Secondary model: MR autoloader only resolves <module>_model, so load directly.
+if (! class_exists('Sysmetrics_summary_model', false)) {
+    require_once dirname(__FILE__) . '/sysmetrics_summary_model.php';
+}
+
 class Sysmetrics_controller extends Module_controller
 {
     const BUCKET_SECONDS = 300;
@@ -20,10 +25,21 @@ class Sysmetrics_controller extends Module_controller
             jsonView(['error' => 'Not authorized'], 403);
             return;
         }
-        require_authorized_serial($serial_number);
+        // Stock MR 5.x has authorized_for_serial(); require_authorized_serial() is optional.
+        if (function_exists('require_authorized_serial')) {
+            require_authorized_serial($serial_number);
+        } elseif (! authorized_for_serial($serial_number)) {
+            jsonView(['error' => 'Not authorized'], 403);
+            return;
+        }
 
         list($rangeSeconds, $buckets, $step) = $this->rangeBuckets($range);
-        $end = intdiv(time(), $step) * $step;
+        // Anchor ranges to the last sample (floored to step), matching the
+        // summary/listing trailing window; fall back to now when no samples.
+        $latestSampleTs = Sysmetrics_model::where('sysmetrics.serial_number', $serial_number)
+            ->max('sysmetrics.ts');
+        $anchor = $latestSampleTs !== null ? (int) $latestSampleTs : time();
+        $end = intdiv($anchor, $step) * $step;
         $start = $end - (($buckets - 1) * $step);
         $hasCount = $this->hasSampleCount();
         $columns = [
@@ -58,7 +74,10 @@ class Sysmetrics_controller extends Module_controller
         $rowLimit = max(1000, $buckets * 12);
         $rows = Sysmetrics_model::select($columns)
             ->where('sysmetrics.serial_number', $serial_number)
-            ->where('sysmetrics.ts', '>=', $start)
+            // Same trailing window as the summary/listing
+            // (ts > anchor - range); the partial step left of the floored
+            // grid folds into bucket 0 below.
+            ->where('sysmetrics.ts', '>', $anchor - $rangeSeconds)
             ->where('sysmetrics.ts', '<', $end + $step)
             ->orderBy('sysmetrics.ts', 'asc')
             ->filter('groupOnly')
@@ -67,7 +86,7 @@ class Sysmetrics_controller extends Module_controller
             ->get();
 
         if ($rows->isEmpty()) {
-            $this->emptyGraph($start, false, $this->hasRetentionHistory($serial_number, $rangeSeconds), $step);
+            $this->emptyGraph($start, $this->hasRetentionHistory($serial_number, $rangeSeconds), $step, $latestSampleTs !== null ? (int) $latestSampleTs : null);
             return;
         }
 
@@ -93,7 +112,7 @@ class Sysmetrics_controller extends Module_controller
         ];
         $series = [];
         foreach ($seriesNames as $name) {
-            $series[$name] = array_fill(0, $buckets, 0);
+            $series[$name] = array_fill(0, $buckets, null);
         }
         $thermalLevels = [
             'Nominal' => 0,
@@ -106,10 +125,8 @@ class Sysmetrics_controller extends Module_controller
 
         $count = 0;
         $latestTs = null;
-        $thermal = null;
         $filled = array_fill(0, $buckets, false);
         $coarse = array_fill(0, $buckets, false);
-        $bucketTs = array_fill(0, $buckets, 0);
         $topProcs = array_fill(0, $buckets, null);
         $topProcsLoad = array_fill(0, $buckets, -1.0);
         $topProcsAcc = [];
@@ -118,6 +135,12 @@ class Sysmetrics_controller extends Module_controller
         foreach ($rows as $row) {
             $bucket = intdiv((int) $row->ts, $step) * $step;
             $index = intdiv($bucket - $start, $step);
+            if ($index === -1) {
+                // Partial step left of the floored grid but inside the
+                // anchor window (query bound above) — fold into bucket 0
+                // so edge spikes match the listing trailing window.
+                $index = 0;
+            }
             if ($index < 0 || $index >= $buckets) {
                 continue;
             }
@@ -170,14 +193,7 @@ class Sysmetrics_controller extends Module_controller
             if ($hasCount && (int) ($row->sample_count ?: 1) > 1) {
                 $coarse[$index] = true;
             }
-            $rowTs = (int) $row->ts;
-            if ($bucketTs[$index] === 0 || $rowTs < $bucketTs[$index]) {
-                $bucketTs[$index] = $rowTs;
-            }
-            $latestTs = $rowTs;
-            if ($level !== null && $level !== '' && isset($thermalLevels[$level])) {
-                $thermal = $level;
-            }
+            $latestTs = (int) $row->ts;
         }
         foreach ($topProcsAcc as $index => $acc) {
             $merged = $this->finalizeTopProcsAcc($acc);
@@ -255,7 +271,7 @@ class Sysmetrics_controller extends Module_controller
         }
 
         if ($first === null) {
-            $this->emptyGraph($start, false, $this->hasRetentionHistory($serial_number, $rangeSeconds), $step);
+            $this->emptyGraph($start, $this->hasRetentionHistory($serial_number, $rangeSeconds), $step, $latestSampleTs !== null ? (int) $latestSampleTs : null);
             return;
         }
 
@@ -271,11 +287,162 @@ class Sysmetrics_controller extends Module_controller
             'step' => $step,
             'count' => $count,
             'latest_ts' => $latestTs,
-            'thermal_pressure' => $thermal,
             'present' => array_slice($filled, $first, $length),
             'top_procs' => array_slice($topProcs, $first, $length),
             'series' => $series,
         ]);
+    }
+
+    /**
+     * Fleet population shared by every summary widget query. Reportdata-first
+     * mirrors the listing exactly (Tablequery always FROMs reportdata);
+     * get_machine_group_filter() predicates reference reportdata.*.
+     *
+     * @param string $extraAnd  AND clause appended after the group filter
+     * @return string
+     */
+    private function summaryWidgetSql($select, $extraAnd = '')
+    {
+        $filter = get_machine_group_filter();
+        $where = ($filter === '' || trim($filter) === '') ? ' WHERE 1=1 ' : $filter;
+
+        return 'SELECT ' . $select
+            . ' FROM reportdata'
+            . ' LEFT JOIN machine USING (serial_number)'
+            . ' LEFT JOIN sysmetrics_summary USING (serial_number)'
+            . $where
+            . $extraAnd;
+    }
+
+    /**
+     * Run a summary widget query, or render the empty result when the
+     * summary migration has not run yet.
+     *
+     * @param string $sql
+     * @return bool true when rows were rendered
+     */
+    private function renderWidgetSql($sql)
+    {
+        if (! $this->hasSummaryTable()) {
+            jsonView([]);
+
+            return false;
+        }
+        $rows = Sysmetrics_summary_model::getConnectionResolver()
+            ->connection()
+            ->select($sql);
+        jsonView($rows);
+
+        return true;
+    }
+
+    /**
+     * High/Medium/Low/Unknown buckets over one summary metric column.
+     * Column and thresholds are internal constants, never user input.
+     * Thresholds mirror SYS_THRESHOLDS in js/sysmetrics.js — keep in sync.
+     *
+     * @param string $column
+     * @param float $high
+     * @param float $medium
+     */
+    private function numericWidgetStats($column, $high, $medium)
+    {
+        $col = 'sysmetrics_summary.' . $column;
+        $case = "CASE"
+            . " WHEN sysmetrics_summary.latest_ts IS NULL OR {$col} IS NULL THEN 'Unknown'"
+            . " WHEN {$col} >= " . (float) $high . " THEN 'High'"
+            . " WHEN {$col} >= " . (float) $medium . " THEN 'Medium'"
+            . " ELSE 'Low' END AS label";
+        $sql = $this->summaryWidgetSql(
+            'COUNT(*) AS count, ' . $case,
+            ' GROUP BY label ORDER BY count DESC'
+        );
+        $this->renderWidgetSql($sql);
+    }
+
+    public function get_coverage_stats()
+    {
+        $cutoff = time() - 172800;
+        $case = "CASE"
+            . " WHEN sysmetrics_summary.latest_ts IS NULL THEN 'None'"
+            . " WHEN sysmetrics_summary.latest_ts >= {$cutoff} THEN 'Reporting'"
+            . " ELSE 'Stale' END AS label";
+        $sql = $this->summaryWidgetSql(
+            'COUNT(*) AS count, ' . $case,
+            ' GROUP BY label ORDER BY count DESC'
+        );
+        $this->renderWidgetSql($sql);
+    }
+
+    public function get_thermal_stats()
+    {
+        $case = "CASE"
+            . " WHEN sysmetrics_summary.latest_ts IS NULL OR sysmetrics_summary.worst_thermal IS NULL"
+            . " OR sysmetrics_summary.worst_thermal = '' THEN 'Unknown'"
+            . " WHEN sysmetrics_summary.worst_thermal = 'Sleeping' THEN 'Sleeping'"
+            . " WHEN sysmetrics_summary.worst_thermal = 'Trapping' THEN 'Trapping'"
+            . " WHEN sysmetrics_summary.worst_thermal = 'Heavy' THEN 'Heavy'"
+            . " WHEN sysmetrics_summary.worst_thermal = 'Moderate' THEN 'Moderate'"
+            . " WHEN sysmetrics_summary.worst_thermal = 'Nominal' THEN 'Nominal'"
+            . " ELSE 'Unknown' END AS label";
+        $sql = $this->summaryWidgetSql(
+            'COUNT(*) AS count, ' . $case,
+            ' GROUP BY label ORDER BY count DESC'
+        );
+        $this->renderWidgetSql($sql);
+    }
+
+    // Bucket thresholds mirror SYS_THRESHOLDS in js/sysmetrics.js.
+    public function get_cpu_stats()
+    {
+        $this->numericWidgetStats('avg_cpu', 40, 25);
+    }
+
+    public function get_gpu_stats()
+    {
+        $this->numericWidgetStats('avg_gpu', 50, 30);
+    }
+
+    public function get_load_stats()
+    {
+        $this->numericWidgetStats('load_per_core_avg', 2, 1);
+    }
+
+    public function get_memory_pressure_stats()
+    {
+        $this->numericWidgetStats('avg_mem_pressure', 80, 65);
+    }
+
+    public function get_swap_stats()
+    {
+        $this->numericWidgetStats('swap_pct_avg', 25, 10);
+    }
+
+    public function get_top_proc_stats()
+    {
+        $sql = $this->summaryWidgetSql(
+            'sysmetrics_summary.top_cpu_proc AS label, COUNT(*) AS count',
+            " AND sysmetrics_summary.top_cpu_proc IS NOT NULL"
+            . " AND sysmetrics_summary.top_cpu_proc <> ''"
+            . ' GROUP BY sysmetrics_summary.top_cpu_proc'
+            . ' ORDER BY count DESC LIMIT 100'
+        );
+        $this->renderWidgetSql($sql);
+    }
+
+    /**
+     * @return bool
+     */
+    private function hasSummaryTable()
+    {
+        $key = 'table:sysmetrics_summary';
+        if (! array_key_exists($key, self::$columnCache)) {
+            /** @var \Illuminate\Database\Connection $conn */
+            $conn = Sysmetrics_summary_model::resolveConnection();
+            self::$columnCache[$key] = $conn->getSchemaBuilder()->hasTable('sysmetrics_summary');
+        }
+
+        return self::$columnCache[$key];
     }
 
     /**
@@ -539,20 +706,17 @@ class Sysmetrics_controller extends Module_controller
 
     /**
      * @param int $start
-     * @param bool $archived
      * @param bool $hasHistory
      * @param int $step
      */
-    private function emptyGraph($start, $archived, $hasHistory, $step)
+    private function emptyGraph($start, $hasHistory, $step, $latestTs = null)
     {
         jsonView([
             'start' => $start,
             'step' => $step,
             'count' => 0,
-            'archived' => $archived,
             'has_history' => $hasHistory,
-            'latest_ts' => null,
-            'thermal_pressure' => null,
+            'latest_ts' => $latestTs,
             'top_procs' => [],
             'series' => new stdClass(),
         ]);

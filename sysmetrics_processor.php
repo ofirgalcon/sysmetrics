@@ -2,6 +2,11 @@
 
 use munkireport\processors\Processor;
 
+// Secondary model: MR autoloader only resolves <module>_model, so load directly.
+if (! class_exists('Sysmetrics_summary_model', false)) {
+    require_once dirname(__FILE__) . '/sysmetrics_summary_model.php';
+}
+
 class Sysmetrics_processor extends Processor
 {
     const RETENTION_SECONDS = 1296000;
@@ -22,6 +27,9 @@ class Sysmetrics_processor extends Processor
 
     private $sampleCountColumn = null;
 
+    /** @var array<string,bool> */
+    private $columnCache = [];
+
     /**
      * Append new samples. An empty check-in keeps the history already stored.
      *
@@ -41,7 +49,7 @@ class Sysmetrics_processor extends Processor
         }
 
         $cutoff = time() - self::RETENTION_SECONDS;
-        Sysmetrics_model::where('ts', '<', $cutoff)->delete();
+        Sysmetrics_model::where('serial_number', $serial)->where('ts', '<', $cutoff)->delete();
 
         $lines = preg_split("/\r\n|\n|\r/", $data);
         $save = [];
@@ -71,6 +79,8 @@ class Sysmetrics_processor extends Processor
         foreach (array_chunk($save, 40) as $chunk) {
             Sysmetrics_model::insertOrIgnore($chunk);
         }
+
+        $this->recomputeSummary($serial);
 
         if ($this->hasSampleCount()) {
             $uploaded = [];
@@ -302,6 +312,291 @@ class Sysmetrics_processor extends Processor
             return null;
         }
         return (int) round($number);
+    }
+
+    /**
+     * Recompute the per-Mac summary row over the trailing 24h ending at the
+     * newest stored sample. Runs between insert and pruneCoarse() so raw
+     * maxima survive; fail-safe: derived data must never abort ingest.
+     *
+     * @param string $serial
+     */
+    private function recomputeSummary($serial)
+    {
+        try {
+            if (! $this->hasSummaryTable()) {
+                return;
+            }
+            $maxTs = Sysmetrics_model::where('serial_number', $serial)->max('ts');
+            if ($maxTs === null) {
+                return;
+            }
+            $maxTs = (int) $maxTs;
+
+            $existing = Sysmetrics_summary_model::where('serial_number', $serial)->first();
+            // load_per_core_avg / swap_pct_avg need the machine lookup, which can
+            // fail transiently; require them consistent with their inputs so a
+            // NULL derived value does not stick once latest_ts stops advancing.
+            if ($existing !== null
+                && (int) $existing->latest_ts === $maxTs
+                && $existing->avg_cpu !== null
+                && ($existing->avg_load === null || $existing->load_per_core_avg !== null)
+                && ($existing->avg_swap_mb === null || $existing->swap_pct_avg !== null)) {
+                return;
+            }
+
+            $windowStart = $maxTs - 86400;
+            $columns = [
+                'ts', 'cpu_user', 'cpu_sys', 'load_avg', 'mem_pressure',
+                'swap_mb', 'compressed_mb', 'disk_r_bps', 'disk_w_bps',
+                'net_in_bps', 'net_out_bps', 'gpu_busy', 'package_watts',
+                'thermal_pressure',
+            ];
+            if ($this->hasSampleCount()) {
+                $columns[] = 'sample_count';
+            }
+            $hasTopProcs = $this->schemaHasColumn('top_procs');
+            if ($hasTopProcs) {
+                $columns[] = 'top_procs';
+            }
+            $rows = Sysmetrics_model::select($columns)
+                ->where('serial_number', $serial)
+                ->where('ts', '>', $windowStart)
+                ->where('ts', '<=', $maxTs)
+                ->orderBy('ts', 'asc')
+                ->get();
+            if ($rows->isEmpty()) {
+                return;
+            }
+
+            $values = $this->summarizeWindow($rows, $hasTopProcs, $serial);
+            $values['latest_ts'] = $maxTs;
+            $values['window_start'] = $windowStart;
+            Sysmetrics_summary_model::updateOrCreate(
+                ['serial_number' => $serial],
+                $values
+            );
+        } catch (\Throwable $e) {
+            error_log('sysmetrics summary recompute failed for ' . $serial . ': ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Aggregate one 24h window of history rows into summary values.
+     * Weighted by sample_count; per-metric denominators exclude NULL rows;
+     * all-NULL metric stays NULL. Windows with <12 weighted samples leave
+     * bucketed metrics NULL (Unknown) instead of bucketing on noise.
+     *
+     * @param \Illuminate\Support\Collection $rows
+     * @param bool $hasTopProcs
+     * @param string $serial
+     * @return array
+     */
+    private function summarizeWindow($rows, $hasTopProcs, $serial)
+    {
+        $ranks = [
+            'Nominal' => 0,
+            'Moderate' => 1,
+            'Heavy' => 2,
+            'Trapping' => 3,
+            'Sleeping' => 4,
+        ];
+        $rankNames = array_flip($ranks);
+        $intFields = [
+            'mem_pressure' => true,
+            'swap_mb' => true,
+            'compressed_mb' => true,
+            'disk_r_bps' => true,
+            'disk_w_bps' => true,
+            'net_in_bps' => true,
+            'net_out_bps' => true,
+        ];
+
+        $sums = [];
+        $weights = [];
+        $maxima = [];
+        $weightedSamples = 0;
+        $thermalKnown = 0;
+        $thermalElevated = 0;
+        $worstRank = -1;
+        $latestRow = null;
+
+        foreach ($rows as $row) {
+            $weight = (int) ($row->sample_count ?: 1);
+            if ($weight < 1) {
+                $weight = 1;
+            }
+            $weightedSamples += $weight;
+            $latestRow = $row;
+
+            $perRow = [];
+            if ($row->cpu_user !== null && $row->cpu_user !== ''
+                && $row->cpu_sys !== null && $row->cpu_sys !== '') {
+                $perRow['cpu'] = (float) $row->cpu_user + (float) $row->cpu_sys;
+            }
+            foreach (['gpu_busy', 'load_avg', 'mem_pressure', 'swap_mb',
+                'compressed_mb', 'package_watts', 'disk_r_bps', 'disk_w_bps',
+                'net_in_bps', 'net_out_bps'] as $field) {
+                if ($row->$field !== null && $row->$field !== '') {
+                    $perRow[$field] = (float) $row->$field;
+                }
+            }
+            foreach ($perRow as $field => $value) {
+                $sums[$field] = ($sums[$field] ?? 0.0) + $value * $weight;
+                $weights[$field] = ($weights[$field] ?? 0) + $weight;
+                if (! isset($maxima[$field]) || $value > $maxima[$field]) {
+                    $maxima[$field] = $value;
+                }
+            }
+
+            $level = $row->thermal_pressure;
+            if ($level !== null && $level !== '' && isset($ranks[$level])) {
+                $thermalKnown += $weight;
+                if ($ranks[$level] >= 1) {
+                    $thermalElevated += $weight;
+                }
+                if ($ranks[$level] > $worstRank) {
+                    $worstRank = $ranks[$level];
+                }
+            }
+        }
+
+        $avg = function ($field) use ($sums, $weights) {
+            if (! isset($weights[$field]) || $weights[$field] < 1) {
+                return null;
+            }
+
+            return $sums[$field] / $weights[$field];
+        };
+        $max = function ($field) use ($maxima) {
+            if (! isset($maxima[$field])) {
+                return null;
+            }
+
+            return $maxima[$field];
+        };
+
+        $avgSwap = $avg('swap_mb');
+        $avgLoad = $avg('load_avg');
+        list($cores, $ramGb) = $this->machineCoresAndRamGb($serial);
+
+        $values = [
+            'sample_count' => $weightedSamples,
+            'coverage_pct' => (int) round(min(100.0, $weightedSamples / 288 * 100)),
+            'avg_cpu' => $avg('cpu') !== null ? round($avg('cpu'), 2) : null,
+            'max_cpu' => $max('cpu') !== null ? round($max('cpu'), 2) : null,
+            'avg_gpu' => $avg('gpu_busy') !== null ? round($avg('gpu_busy'), 2) : null,
+            'max_gpu' => $max('gpu_busy') !== null ? round($max('gpu_busy'), 2) : null,
+            'avg_load' => $avgLoad !== null ? round($avgLoad, 2) : null,
+            'max_load' => $max('load_avg') !== null ? round($max('load_avg'), 2) : null,
+            'load_per_core_avg' => ($avgLoad !== null && $cores !== null)
+                ? round($avgLoad / $cores, 3) : null,
+            'avg_mem_pressure' => $avg('mem_pressure') !== null ? (int) round($avg('mem_pressure')) : null,
+            'max_mem_pressure' => $max('mem_pressure') !== null ? (int) $max('mem_pressure') : null,
+            'avg_swap_mb' => $avgSwap !== null ? round($avgSwap, 2) : null,
+            'max_swap_mb' => $max('swap_mb') !== null ? (int) $max('swap_mb') : null,
+            'swap_pct_avg' => ($avgSwap !== null && $ramGb !== null)
+                ? round($avgSwap / ($ramGb * 1024) * 100, 2) : null,
+            'avg_compressed_mb' => $avg('compressed_mb') !== null ? (int) round($avg('compressed_mb')) : null,
+            'avg_package_watts' => $avg('package_watts') !== null ? round($avg('package_watts'), 2) : null,
+            'max_package_watts' => $max('package_watts') !== null ? round($max('package_watts'), 2) : null,
+            'avg_disk_r_bps' => $avg('disk_r_bps') !== null ? (int) round($avg('disk_r_bps')) : null,
+            'avg_disk_w_bps' => $avg('disk_w_bps') !== null ? (int) round($avg('disk_w_bps')) : null,
+            'avg_net_in_bps' => $avg('net_in_bps') !== null ? (int) round($avg('net_in_bps')) : null,
+            'avg_net_out_bps' => $avg('net_out_bps') !== null ? (int) round($avg('net_out_bps')) : null,
+            'worst_thermal' => ($worstRank < 0) ? null : $rankNames[$worstRank],
+            'thermal_elevated_pct' => ($thermalKnown < 1)
+                ? null : round($thermalElevated / $thermalKnown * 100, 1),
+            'top_cpu_proc' => null,
+            'top_cpu_proc_pct' => null,
+        ];
+
+        if ($hasTopProcs && $latestRow !== null && ! empty($latestRow->top_procs)) {
+            $parsed = $this->parseTopProcsParts($latestRow->top_procs);
+            if ($parsed !== null) {
+                $best = null;
+                foreach ($parsed['c'] as $item) {
+                    if ($best === null || $item['cpu'] > $best['cpu']) {
+                        $best = $item;
+                    }
+                }
+                if ($best !== null) {
+                    // Re-sanitize on copy: summary safety must not rest solely
+                    // on the ingest-time strip in the raw top_procs payload.
+                    $procName = $this->sanitizeTopProcName($best['n']);
+                    if ($procName !== null) {
+                        $values['top_cpu_proc'] = $procName;
+                        $values['top_cpu_proc_pct'] = round((float) $best['cpu'], 1);
+                    }
+                }
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * Core count and RAM (GB) for load/swap normalisation. NULL when the
+     * machine row is missing or has a non-positive value.
+     *
+     * @param string $serial
+     * @return array{0:int|null,1:float|null}
+     */
+    private function machineCoresAndRamGb($serial)
+    {
+        try {
+            $machine = Machine_model::where('serial_number', $serial)
+                ->first(['number_processors', 'physical_memory']);
+        } catch (\Throwable $e) {
+            return [null, null];
+        }
+        if ($machine === null) {
+            return [null, null];
+        }
+        $cores = (int) $machine->number_processors;
+        $ram = is_numeric($machine->physical_memory) ? (float) $machine->physical_memory : 0.0;
+
+        return [$cores > 0 ? $cores : null, $ram > 0 ? $ram : null];
+    }
+
+    /**
+     * @return bool
+     */
+    private function hasSummaryTable()
+    {
+        return $this->schemaHasTable('sysmetrics_summary');
+    }
+
+    /**
+     * @param string $column
+     * @return bool
+     */
+    private function schemaHasColumn($column)
+    {
+        if (! array_key_exists($column, $this->columnCache)) {
+            /** @var \Illuminate\Database\Connection $conn */
+            $conn = Sysmetrics_model::resolveConnection();
+            $this->columnCache[$column] = $conn->getSchemaBuilder()
+                ->hasColumn('sysmetrics', $column);
+        }
+
+        return $this->columnCache[$column];
+    }
+
+    /**
+     * @param string $table
+     * @return bool
+     */
+    private function schemaHasTable($table)
+    {
+        $key = 'table:' . $table;
+        if (! array_key_exists($key, $this->columnCache)) {
+            /** @var \Illuminate\Database\Connection $conn */
+            $conn = Sysmetrics_summary_model::resolveConnection();
+            $this->columnCache[$key] = $conn->getSchemaBuilder()->hasTable($table);
+        }
+
+        return $this->columnCache[$key];
     }
 
     /**

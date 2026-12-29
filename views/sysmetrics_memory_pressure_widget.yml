@@ -1,0 +1,26 @@
+type: button
+widget_id: sysmetrics-memory-pressure-widget
+api_url: /module/sysmetrics/get_memory_pressure_stats
+i18n_title: sysmetrics.memory_pressure
+listing_link: /show/listing/sysmetrics/sysmetrics
+icon: fa-heartbeat
+i18n_tooltip: sysmetrics.tooltips.widget_memory_pressure
+i18n_empty_result: no_data
+buttons:
+  - label: High
+    class: btn-danger
+    i18n_label: sysmetrics.widget.high
+    search_component: sysmetrics_mem_pressure_high
+  - label: Medium
+    class: btn-warning
+    i18n_label: sysmetrics.widget.medium
+    search_component: sysmetrics_mem_pressure_medium
+  - label: Low
+    class: btn-success
+    i18n_label: sysmetrics.widget.low
+    search_component: sysmetrics_mem_pressure_low
+  - label: Unknown
+    class: btn-default
+    i18n_label: sysmetrics.widget.unknown
+    search_component: sysmetrics_mem_pressure_unknown
+    hide_when_zero: true

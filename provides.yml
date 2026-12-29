@@ -3,3 +3,28 @@ client_tabs:
     sysmetrics-tab:
         view: sysmetrics_tab
         i18n: sysmetrics.title
+listings:
+    sysmetrics:
+        view: sysmetrics_listing
+        i18n: sysmetrics.title
+reports:
+    sysmetrics:
+        view: sysmetrics_report
+        i18n: sysmetrics.title
+widgets:
+    sysmetrics_coverage:
+        view: sysmetrics_coverage_widget
+    sysmetrics_thermal:
+        view: sysmetrics_thermal_widget
+    sysmetrics_memory_pressure:
+        view: sysmetrics_memory_pressure_widget
+    sysmetrics_swap:
+        view: sysmetrics_swap_widget
+    sysmetrics_cpu:
+        view: sysmetrics_cpu_widget
+    sysmetrics_gpu:
+        view: sysmetrics_gpu_widget
+    sysmetrics_load:
+        view: sysmetrics_load_widget
+    sysmetrics_top_proc:
+        view: sysmetrics_top_proc_widget

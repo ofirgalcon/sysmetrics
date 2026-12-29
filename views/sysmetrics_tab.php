@@ -12,7 +12,7 @@
 }
 #sysmetrics-latest {
     float: right; /* themes without flex panel-title */
-    margin-left: auto; /* Peanut Dark flex panel-title */
+    margin-left: auto; 
     flex-shrink: 0;
     font-size: 11px;
     font-weight: normal;
@@ -228,7 +228,17 @@
     font-size: 1.05em;
 }
 </style>
-<div id="usage_stats_btn" style="font-size: large; float: right; display: none;">
+<div id="lister" style="font-size: large; float: right;">
+    <a href="<?php echo url('show/listing/sysmetrics/sysmetrics'); ?>" title="List">
+        <i class="btn btn-default tab-btn fa fa-list-alt"></i>
+    </a>
+</div>
+<div id="report_btn" style="font-size: large; float: right;">
+    <a href="<?php echo url('show/report/sysmetrics/sysmetrics'); ?>" title="Report">
+        <i class="btn btn-default tab-btn fa fa-bar-chart-o"></i>
+    </a>
+</div>
+<div id="usage_stats_btn" style="font-size: large; float: right; display: none; margin-right: 12px;">
     <a id="sysmetrics-live" href="#usage_stats-tab" data-toggle="tab" data-i18n="[title]sysmetrics.live_snapshot">
         <i class="btn btn-default tab-btn fa fa-tachometer"></i>
     </a>
@@ -248,26 +258,26 @@
                 <button type="button" class="btn btn-primary btn-xs active" data-range="28800" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.range_8h_full;sysmetrics.range_8h"></button>
             </div>
             <div class="btn-group pull-right" id="sysmetrics-display" style="margin: 0 8px 8px 0;">
-                <button type="button" class="btn btn-primary btn-xs active" data-display="raw" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.display_raw">
+                <button type="button" class="btn btn-primary btn-xs active" data-display="raw" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.display_raw;[title]sysmetrics.display_raw">
                     <i class="fa fa-line-chart"></i>
                 </button>
-                <button type="button" class="btn btn-default btn-xs" data-display="smooth" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.display_smooth">
+                <button type="button" class="btn btn-default btn-xs" data-display="smooth" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.display_smooth;[title]sysmetrics.display_smooth">
                     <i class="fa fa-area-chart"></i>
                 </button>
-                <button type="button" class="btn btn-default btn-xs" data-display="stacked" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.display_stacked">
+                <button type="button" class="btn btn-default btn-xs" data-display="stacked" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.display_stacked;[title]sysmetrics.tooltips.display">
                     <i class="fa fa-bar-chart"></i>
                 </button>
             </div>
             <div class="btn-group" id="sysmetrics-series" style="margin-bottom: 8px;">
-                <button type="button" class="btn btn-primary btn-xs active" data-series="cpu_gpu" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.cpu_gpu"><i class="fa fa-microchip"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="user_sys" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.user_sys"><i class="fa fa-user"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="load" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.load"><i class="fa fa-tachometer"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="pressure" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.pressure"><i class="fa fa-heartbeat"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="memory" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.memory_mb"><i class="fa fa-memory"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="disk" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.disk"><i class="fa fa-hdd-o"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="network" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.network"><i class="fa fa-wifi"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="power" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.power"><i class="fa fa-bolt"></i></button>
-                <button type="button" class="btn btn-default btn-xs" data-series="thermal" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[title]sysmetrics.thermal_tab"><i class="fa fa-thermometer-half"></i></button>
+                <button type="button" class="btn btn-primary btn-xs active" data-series="cpu_gpu" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.cpu_gpu;[title]sysmetrics.cpu_gpu"><i class="fa fa-cogs"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="user_sys" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.user_sys;[title]sysmetrics.user_sys"><i class="fa fa-user"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="load" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.load;[title]sysmetrics.load"><i class="fa fa-tachometer"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="pressure" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.pressure;[title]sysmetrics.pressure"><i class="fa fa-heartbeat"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="memory" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.memory_mb;[title]sysmetrics.memory_mb"><i class="fa fa-tasks"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="disk" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.disk;[title]sysmetrics.disk"><i class="fa fa-hdd-o"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="network" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.network;[title]sysmetrics.network"><i class="fa fa-wifi"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="power" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.power;[title]sysmetrics.power"><i class="fa fa-bolt"></i></button>
+                <button type="button" class="btn btn-default btn-xs" data-series="thermal" data-toggle="tooltip" data-placement="top" data-container="body" data-i18n="[aria-label]sysmetrics.thermal_tab;[title]sysmetrics.tooltips.thermal"><i class="fa fa-thermometer-half"></i></button>
             </div>
         </div>
     </div>
@@ -328,7 +338,7 @@ $(document).on('appReady', function() {
             {key: 'ane_watts', name: 'sysmetrics.ane_watts', color: '#6a3d9a', dark: '#c39bd3', kind: 'watts'}
         ],
         pressure: [
-            {key: 'mem_used_pct', name: 'sysmetrics.memory', color: '#2ca02c', dark: '#58d68d', kind: 'percent'},
+            {key: 'mem_used_pct', name: 'sysmetrics.memory_used', color: '#2ca02c', dark: '#58d68d', kind: 'percent'},
             {key: 'mem_pressure', name: 'sysmetrics.pressure', color: '#d95f0e', dark: '#ff8c42', kind: 'percent'}
         ],
         thermal: [
@@ -429,11 +439,36 @@ $(document).on('appReady', function() {
         return max;
     }
 
+    // Stacked total per index (nulls count as 0) for the y-domain.
+    function stackedYMax(data) {
+        var max = 0;
+        var i;
+        var j;
+        var count = 0;
+        for (i = 0; i < data.length; i++) {
+            count = Math.max(count, (data[i].values || []).length);
+        }
+        for (j = 0; j < count; j++) {
+            var sum = 0;
+            for (i = 0; i < data.length; i++) {
+                var values = data[i].values || [];
+                if (j < values.length && values[j].y !== null && values[j].y !== undefined && isFinite(values[j].y)) {
+                    sum += values[j].y;
+                }
+            }
+            if (sum > max) {
+                max = sum;
+            }
+        }
+        return max;
+    }
+
     // Left: first sample if history is shorter than the range (fill width).
-    // Right: always "now" so a reporting stop leaves empty space on the right.
+    // Right: last sample, matching the listing trailing-window anchor.
     function viewBounds() {
         var step = (payload && payload.step) ? payload.step : 300;
-        var to = Math.floor(Date.now() / 1000 / step) * step;
+        var anchor = (payload && payload.latest_ts != null) ? payload.latest_ts : Date.now() / 1000;
+        var to = Math.floor(anchor / step) * step;
         var from = to - rangeSeconds;
         var raw = (payload.series && payload.series.cpu_user) || [];
         if (raw.length && payload.start > from) {
@@ -459,14 +494,22 @@ $(document).on('appReady', function() {
         if (!data.length || !data[0].values.length || data[0].values.length <= maxBars) {
             return data;
         }
-        var size = Math.ceil(data[0].values.length / maxBars);
+        // floor (not ceil): one edge-pad point must not halve the bar count.
+        var size = Math.max(1, Math.floor(data[0].values.length / maxBars));
+        // Shared x per group (first series, group start): nvd3 stacks by x,
+        // so per-series last-non-null x would desync the stack.
+        var groupXs = [];
+        var gi;
+        for (gi = 0; gi < data[0].values.length; gi += size) {
+            groupXs.push(data[0].values[gi].x);
+        }
         return data.map(function(series) {
             var values = [];
             var i;
-            for (i = 0; i < series.values.length; i += size) {
+            var g = 0;
+            for (i = 0; i < series.values.length; i += size, g++) {
                 var sum = 0;
                 var count = 0;
-                var x = series.values[i].x;
                 var j;
                 for (j = i; j < i + size && j < series.values.length; j++) {
                     if (series.values[j].y === null || series.values[j].y === undefined) {
@@ -474,11 +517,9 @@ $(document).on('appReady', function() {
                     }
                     sum += series.values[j].y;
                     count++;
-                    x = series.values[j].x;
                 }
-                if (count) {
-                    values.push({x: x, y: sum / count});
-                }
+                // All-gap groups stay as 0 so stacked series keep index alignment.
+                values.push({x: g < groupXs.length ? groupXs[g] : series.values[i].x, y: count ? sum / count : 0});
             }
             return {
                 key: series.key,
@@ -542,9 +583,10 @@ $(document).on('appReady', function() {
     function syncDisplayButtons() {
         var $stacked = $('#sysmetrics-display button[data-display="stacked"]');
         if (canStack()) {
-            $stacked.prop('disabled', false).show();
+            $stacked.prop('disabled', false).removeClass('disabled').removeAttr('aria-disabled').show();
         } else {
-            $stacked.prop('disabled', true).hide();
+            // aria-disabled (not the disabled attribute) so the tooltip still fires.
+            $stacked.prop('disabled', false).addClass('disabled').attr('aria-disabled', 'true');
             if (displayMode === 'stacked') {
                 displayMode = 'raw';
             }
@@ -939,7 +981,8 @@ $(document).on('appReady', function() {
             var bar = procsBarPct(kind, item, items);
             // Primary metric for the column is bold on top; the other is secondary.
             // CPU col: CPU% then RSS. Memory col: RSS then CPU% (mirror).
-            var cpuText = (item.cpu === undefined || item.cpu === null)
+            var cpuText = (item.cpu === undefined || item.cpu === null ||
+                    (kind === 'mem' && Number(item.cpu) === 0))
                 ? '—'
                 : (Number(item.cpu).toFixed(1) + '%');
             var rssText = formatRss(item.rss);
@@ -1016,7 +1059,7 @@ $(document).on('appReady', function() {
             '<div class="sysmetrics-procs-cols">' +
                 '<div class="sysmetrics-procs-col" data-kind="cpu">' +
                     '<div class="sysmetrics-procs-heading">' +
-                        '<i class="fa fa-microchip"></i> ' +
+                        '<i class="fa fa-cogs"></i> ' +
                         escapeHtml(i18n.t('sysmetrics.top_procs_cpu')) +
                         avgHint +
                     '</div>' +
@@ -1024,7 +1067,7 @@ $(document).on('appReady', function() {
                 '</div>' +
                 '<div class="sysmetrics-procs-col" data-kind="mem">' +
                     '<div class="sysmetrics-procs-heading">' +
-                        '<i class="fa fa-memory"></i> ' +
+                        '<i class="fa fa-tasks"></i> ' +
                         escapeHtml(i18n.t('sysmetrics.top_procs_mem')) +
                         avgHint +
                     '</div>' +
@@ -1183,6 +1226,11 @@ $(document).on('appReady', function() {
             var ts = Math.round((e.pointXValue || 0) / 1000);
             var index = Math.round((ts - payload.start) / payload.step);
             if (index < 0 || index >= payload.top_procs.length) {
+                if (procsMode === 'spike') {
+                    procsMode = 'range';
+                    procsSpikeIndex = null;
+                    updateTopProcs();
+                }
                 return;
             }
             if (!payload.top_procs[index]) {
@@ -1230,10 +1278,10 @@ $(document).on('appReady', function() {
                 if (ts < from) {
                     continue;
                 }
-                if (raw[j] === null) {
-                    if (spec.kind === 'thermal') {
-                        values.push({x: ts * 1000, y: null});
-                    }
+                // Long gaps and missing metrics arrive as null (line break).
+                // Short-gap holds carry the previous value and stay continuous.
+                if (raw[j] === null || raw[j] === undefined) {
+                    values.push({x: ts * 1000, y: null});
                     continue;
                 }
                 values.push({
@@ -1244,8 +1292,9 @@ $(document).on('appReady', function() {
             var plotted = values.filter(function(point) {
                 return point.y !== null;
             });
-            if (plotted.length === 1) {
-                values.push({
+            if (plotted.length === 1 && !stacking) {
+                var at = values.indexOf(plotted[0]);
+                values.splice(at + 1, 0, {
                     x: plotted[0].x + (payload.step * 1000),
                     y: plotted[0].y
                 });
@@ -1298,6 +1347,7 @@ $(document).on('appReady', function() {
         var token = ++drawToken;
         syncDisplayButtons();
         updateCaption();
+        $('#sysmetrics-chart').show();
         var stacking = displayMode === 'stacked' && canStack();
         var data = seriesData(active);
         var kind = data.length ? data[0].kind : 'percent';
@@ -1314,10 +1364,39 @@ $(document).on('appReady', function() {
             if (token !== drawToken) {
                 return;
             }
+            var stackMax = 0;
             if (stacking) {
                 // Keep bars; UIG gives the roaming guideline + one tooltip
                 // (same interaction model as the caching report line chart).
+                // Pad to the line-mode edges at native step first, so ordinal
+                // bars stay time-proportional after downsampling.
+                var stepMs = (payload.step || 300) * 1000;
+                data.forEach(function(series) {
+                    if (!series.values.length) {
+                        return;
+                    }
+                    var head = [];
+                    var px;
+                    for (px = series.values[0].x - stepMs; px >= x0; px -= stepMs) {
+                        head.push({x: px, y: null});
+                    }
+                    head.reverse();
+                    var tail = [];
+                    var lastX = series.values[series.values.length - 1].x;
+                    for (px = lastX + stepMs; px <= x1; px += stepMs) {
+                        tail.push({x: px, y: null});
+                    }
+                    series.values = head.concat(series.values, tail);
+                });
                 data = downsampleForBars(data, 96);
+                data.forEach(function(series) {
+                    series.values.forEach(function(point) {
+                        if (point.y === null || point.y === undefined) {
+                            point.y = 0;
+                        }
+                    });
+                });
+                stackMax = stackedYMax(data);
                 chart = nv.models.multiBarChart()
                     .stacked(true)
                     .showControls(false)
@@ -1329,11 +1408,11 @@ $(document).on('appReady', function() {
                 chart = nv.models.lineChart()
                     .useInteractiveGuideline(true)
                     .duration(0);
+                chart.defined(function(point) {
+                    return point.y !== null && point.y !== undefined && !isNaN(point.y);
+                });
                 if (kind === 'thermal') {
                     chart.interpolate('step-after');
-                    chart.defined(function(point) {
-                        return point.y !== null && !isNaN(point.y);
-                    });
                 } else if (displayMode === 'smooth') {
                     chart.interpolate('monotone');
                 } else {
@@ -1351,7 +1430,7 @@ $(document).on('appReady', function() {
             } else if (kind === 'bytes' || kind === 'watts' || kind === 'load' || kind === 'mb') {
                 // Keep the domain non-negative. Flat asleep charts otherwise
                 // get a padded ± range and broken unit labels.
-                var yMax = seriesYMax(data);
+                var yMax = stacking ? stackMax : seriesYMax(data);
                 if (yMax <= 0) {
                     yMax = 1;
                 }
@@ -1455,20 +1534,30 @@ $(document).on('appReady', function() {
 
     function applyPayload(data) {
         payload = data;
-        if (autoWiden && data && !data.archived && !data.count && data.has_history) {
-            var wider = nextRange(rangeSeconds);
-            if (wider) {
-                selectRangeButton(wider);
-                loadRange(wider);
-                return;
+        if (autoWiden && data) {
+            var latestAge = data.latest_ts ? (Math.floor(Date.now() / 1000) - data.latest_ts) : null;
+            var presentCount = 0;
+            var pi;
+            if (data.present) {
+                for (pi = 0; pi < data.present.length; pi++) {
+                    if (data.present[pi]) {
+                        presentCount++;
+                    }
+                }
+            }
+            var coverage = data.step ? (presentCount * data.step) / rangeSeconds : 0;
+            var sparse = (!data.count && data.has_history) ||
+                (latestAge !== null && latestAge > rangeSeconds / 2 && coverage < 0.25);
+            if (sparse) {
+                var wider = nextRange(rangeSeconds);
+                if (wider) {
+                    selectRangeButton(wider);
+                    loadRange(wider);
+                    return;
+                }
             }
         }
         autoWiden = false;
-        if (data && data.archived) {
-            $('#sysmetrics-body').hide();
-            $('#sysmetrics-msg').text(i18n.t('sysmetrics.archived_hidden')).show();
-            return;
-        }
         if (!data || data.error || (!data.count && !data.has_history)) {
             $('#sysmetrics-body').hide();
             $('#sysmetrics-msg').text(i18n.t('sysmetrics.no_collector')).show();
@@ -1479,6 +1568,7 @@ $(document).on('appReady', function() {
         updateCaption();
         if (!data.count) {
             clearChart();
+            $('#sysmetrics-chart').hide();
             $('#sysmetrics-note').text(i18n.t('sysmetrics.no_samples_in_range')).show();
             return;
         }
@@ -1489,19 +1579,36 @@ $(document).on('appReady', function() {
         }
     }
 
-    function loadRange(seconds) {
-        if (Object.prototype.hasOwnProperty.call(cache, seconds)) {
-            applyPayload(cache[seconds]);
+    var CACHE_TTL_MS = 300000;
+
+    function cacheFresh(seconds) {
+        var hit = cache[seconds];
+        if (!hit) {
+            return null;
+        }
+        if (Date.now() - hit.at > CACHE_TTL_MS) {
+            delete cache[seconds];
+            return null;
+        }
+        return hit.data;
+    }
+
+    function loadRange(seconds, keepChart) {
+        var hit = cacheFresh(seconds);
+        if (hit) {
+            applyPayload(hit);
             return;
         }
         var requested = seconds;
         var token = ++inflight;
-        payload = null;
-        $('#sysmetrics-msg').text(i18n.t('listing.loading')).show();
-        $('#sysmetrics-note').hide().empty();
-        clearChart();
+        if (!keepChart) {
+            payload = null;
+            $('#sysmetrics-msg').text(i18n.t('listing.loading')).show();
+            $('#sysmetrics-note').hide().empty();
+            clearChart();
+        }
         $.getJSON(appUrl + '/module/sysmetrics/get_graph/' + serialNumber + '/' + requested, function(data) {
-            cache[requested] = data;
+            cache[requested] = {data: data, at: Date.now()};
             if (token !== inflight || rangeSeconds !== requested) {
                 return;
             }
@@ -1510,16 +1617,19 @@ $(document).on('appReady', function() {
             if (token !== inflight || rangeSeconds !== requested) {
                 return;
             }
-            if (Object.keys(cache).length === 0) {
+            // keepChart refreshes retain the old payload: never hide its controls.
+            if (!payload && Object.keys(cache).length === 0) {
                 $('#sysmetrics-body').hide();
             }
-            $('#sysmetrics-msg').text(i18n.t('sysmetrics.no_collector')).show();
+            $('#sysmetrics-msg').text(i18n.t('sysmetrics.load_failed')).show();
         });
     }
 
     function start() {
         if (started) {
-            if (payload && payload.count && $('#sysmetrics-tab').hasClass('active')) {
+            if (!cacheFresh(rangeSeconds)) {
+                loadRange(rangeSeconds, true);
+            } else if (payload && payload.count && $('#sysmetrics-tab').hasClass('active')) {
                 draw();
             }
             return;

@@ -1,0 +1,11 @@
+type: scrollbox
+widget_id: sysmetrics-top-proc-scrollbox-widget
+api_url: /module/sysmetrics/get_top_proc_stats
+i18n_title: sysmetrics.top_proc
+icon: fa-fire
+listing_link: /show/listing/sysmetrics/sysmetrics
+search_key: label
+quote_search: true
+badge: count
+i18n_tooltip: sysmetrics.tooltips.widget_top_proc
+i18n_empty_result: no_data

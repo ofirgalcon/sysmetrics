@@ -1,0 +1,27 @@
+i18n_title: sysmetrics.listing_title
+i18n_tooltip: sysmetrics.tooltips.listing
+js_link: module/sysmetrics/js/sysmetrics
+table:
+  - column: machine.computer_name
+    i18n_header: listing.computername
+    formatter: clientDetail
+    tab_link: sysmetrics-tab
+    sort: asc
+  - column: reportdata.serial_number
+    i18n_header: serial
+  - {i18n_header: username, column: reportdata.long_username}
+  - {i18n_header: sysmetrics.last_sample, column: sysmetrics_summary.latest_ts, formatter: timestampToMoment, filter: sysmetrics_latest_ts_filter}
+  - {i18n_header: sysmetrics.coverage, column: sysmetrics_summary.coverage_pct, formatter: formatSysmetricsPercent}
+  - {i18n_header: sysmetrics.cpu_avg, column: sysmetrics_summary.avg_cpu, formatter: formatSysmetricsCpu, filter: sysmetrics_cpu_filter}
+  - {i18n_header: sysmetrics.cpu_max, column: sysmetrics_summary.max_cpu, formatter: formatSysmetricsCpu}
+  - {i18n_header: sysmetrics.gpu_avg, column: sysmetrics_summary.avg_gpu, formatter: formatSysmetricsPercent, filter: sysmetrics_gpu_filter}
+  - {i18n_header: sysmetrics.load_avg, column: sysmetrics_summary.avg_load, formatter: formatSysmetricsLoad}
+  - {i18n_header: sysmetrics.load_per_core, column: sysmetrics_summary.load_per_core_avg, formatter: formatSysmetricsLoad, filter: sysmetrics_load_filter}
+  - {i18n_header: sysmetrics.mem_pressure_avg, column: sysmetrics_summary.avg_mem_pressure, formatter: formatSysmetricsPercent, filter: sysmetrics_mem_pressure_filter}
+  - {i18n_header: sysmetrics.mem_pressure_max, column: sysmetrics_summary.max_mem_pressure, formatter: formatSysmetricsPercent}
+  - {i18n_header: sysmetrics.swap_avg, column: sysmetrics_summary.avg_swap_mb, formatter: formatSysmetricsMb}
+  - {i18n_header: sysmetrics.swap_pct, column: sysmetrics_summary.swap_pct_avg, formatter: formatSysmetricsPercent, filter: sysmetrics_swap_filter}
+  - {i18n_header: sysmetrics.thermal, column: sysmetrics_summary.worst_thermal, formatter: formatSysmetricsThermal, filter: sysmetrics_thermal_filter}
+  - {i18n_header: sysmetrics.package_watts, column: sysmetrics_summary.avg_package_watts, formatter: formatSysmetricsWatts}
+  - {i18n_header: sysmetrics.top_proc, column: sysmetrics_summary.top_cpu_proc, formatter: formatSysmetricsTopProc, filter: sysmetrics_top_proc_filter}
+  - {i18n_header: sysmetrics.top_proc_pct, column: sysmetrics_summary.top_cpu_proc_pct, formatter: formatSysmetricsCpu}

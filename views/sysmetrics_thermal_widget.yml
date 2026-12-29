@@ -1,0 +1,34 @@
+type: button
+widget_id: sysmetrics-thermal-widget
+api_url: /module/sysmetrics/get_thermal_stats
+i18n_title: sysmetrics.thermal
+listing_link: /show/listing/sysmetrics/sysmetrics
+icon: fa-thermometer-three-quarters
+i18n_tooltip: sysmetrics.tooltips.widget_thermal
+i18n_empty_result: no_data
+buttons:
+  - label: Sleeping
+    class: btn-danger
+    search_component: Sleeping
+    hide_when_zero: true
+  - label: Trapping
+    class: btn-danger
+    search_component: Trapping
+    hide_when_zero: true
+  - label: Heavy
+    class: btn-warning
+    search_component: Heavy
+    hide_when_zero: true
+  - label: Moderate
+    class: btn-info
+    search_component: Moderate
+    hide_when_zero: true
+  - label: Nominal
+    class: btn-success
+    search_component: Nominal
+    hide_when_zero: true
+  - label: Unknown
+    class: btn-default
+    i18n_label: sysmetrics.widget.unknown
+    search_component: sysmetrics_thermal_unknown
+    hide_when_zero: true

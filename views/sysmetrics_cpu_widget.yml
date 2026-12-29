@@ -1,0 +1,26 @@
+type: button
+widget_id: sysmetrics-cpu-widget
+api_url: /module/sysmetrics/get_cpu_stats
+i18n_title: sysmetrics.cpu
+listing_link: /show/listing/sysmetrics/sysmetrics
+icon: fa-cogs
+i18n_tooltip: sysmetrics.tooltips.widget_cpu
+i18n_empty_result: no_data
+buttons:
+  - label: High
+    class: btn-danger
+    i18n_label: sysmetrics.widget.high
+    search_component: sysmetrics_cpu_high
+  - label: Medium
+    class: btn-warning
+    i18n_label: sysmetrics.widget.medium
+    search_component: sysmetrics_cpu_medium
+  - label: Low
+    class: btn-success
+    i18n_label: sysmetrics.widget.low
+    search_component: sysmetrics_cpu_low
+  - label: Unknown
+    class: btn-default
+    i18n_label: sysmetrics.widget.unknown
+    search_component: sysmetrics_cpu_unknown
+    hide_when_zero: true

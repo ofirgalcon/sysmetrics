@@ -1,0 +1,26 @@
+type: button
+widget_id: sysmetrics-gpu-widget
+api_url: /module/sysmetrics/get_gpu_stats
+i18n_title: sysmetrics.gpu
+listing_link: /show/listing/sysmetrics/sysmetrics
+icon: fa-tv
+i18n_tooltip: sysmetrics.tooltips.widget_gpu
+i18n_empty_result: no_data
+buttons:
+  - label: High
+    class: btn-danger
+    i18n_label: sysmetrics.widget.high
+    search_component: sysmetrics_gpu_high
+  - label: Medium
+    class: btn-warning
+    i18n_label: sysmetrics.widget.medium
+    search_component: sysmetrics_gpu_medium
+  - label: Low
+    class: btn-success
+    i18n_label: sysmetrics.widget.low
+    search_component: sysmetrics_gpu_low
+  - label: Unknown
+    class: btn-default
+    i18n_label: sysmetrics.widget.unknown
+    search_component: sysmetrics_gpu_unknown
+    hide_when_zero: true

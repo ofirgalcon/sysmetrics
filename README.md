@@ -18,9 +18,35 @@ Each check-in uploads samples newer than the last upload the server accepted, pl
 * package_watts - CPU + GPU + Neural Engine watts
 * cpu_watts, gpu_watts, ane_watts
 * mem_pressure - memory pressure percentage, 0–100. Lower is better. This is 100 minus kern.memorystatus_level, the free percentage macOS reports.
-* thermal_pressure - Nominal, Moderate, Heavy, Trapping, or Sleeping
+* thermal_pressure - Nominal, Moderate, Heavy, Trapping, or Sleeping (the worst level in each bucket / stored 15-minute average is kept)
 * sample_count - snapshots represented by this row. A 5-minute sample is 1. A 15-minute average is the number of snapshots combined into it.
+* cpu_idle and mem_used_mb are stored but not plotted in the tab.
 * top_procs - compact text for the previous ~5-minute interval: `d{elapsed}:c:name|cpu|mem;...#m:...`. CPU is percent of one core from process CPU-time deltas (top 10 at or above 2%; the tab shows top 3); mem is physical footprint MB at the sample (top 3), summed across coalesced PIDs for the same display name. `Foo Helper` and `com.apple.WebKit.*` are coalesced. Empty/`NULL` when the interval was not measured. Legacy unprefixed `c:...` rows are instantaneous elevated snapshots. Collector builds before 19 stored max classic RSS instead of summed footprint. 15-minute averages sum interval CPU-seconds; legacy-only buckets keep the busiest member sample.
+
+## Summary table (`sysmetrics_summary`)
+
+One row per Mac (`serial_number` unique), recomputed by the processor on each
+check-in over the trailing 24h ending at that Mac's newest stored sample
+(`window_start` … `latest_ts`). Drives the listing and report widgets; the
+history table above is unchanged. Backfills automatically: a Mac's next
+check-in creates its summary (an empty upload creates one too when history
+already exists server-side, so such Macs show as Stale, not missing).
+Metrics are computed from whatever samples the window contains (even one);
+coverage_pct flags thin windows. Columns:
+
+* latest_ts, window_start, sample_count (weighted), coverage_pct (of 288/day expected; <100% is normal when asleep/off)
+* avg_cpu / max_cpu - cpu_user+cpu_sys per row (both fields required), avg_gpu / max_gpu, avg_load / max_load, load_per_core_avg (avg_load / machine.number_processors)
+* avg_mem_pressure / max_mem_pressure, avg_swap_mb / max_swap_mb, swap_pct_avg (avg_swap_mb as % of machine.physical_memory GB), avg_compressed_mb
+* avg_package_watts / max_package_watts, avg_disk_r_bps, avg_disk_w_bps, avg_net_in_bps, avg_net_out_bps
+* worst_thermal (tab ranking, Sleeping worst), thermal_elevated_pct (weighted % at Moderate or above)
+* top_cpu_proc / top_cpu_proc_pct - busiest entry of the newest row's top_procs CPU list (NULL on quiet intervals)
+
+Averages are weighted by sample_count with per-metric denominators excluding
+NULL rows; an all-NULL metric stays NULL. Widget thresholds (controller CASE
+buckets, mirrored in `js/sysmetrics.js` SYS_THRESHOLDS) are first-pass
+estimates from factory distributions — recalibrate from live data before
+enabling the CPU/GPU/load/memory-pressure/swap widgets on the report
+(coverage, thermal and top-process widgets need no calibration).
 
 ## Install
 
